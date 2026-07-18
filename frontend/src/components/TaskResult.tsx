@@ -20,6 +20,7 @@ interface TaskResultProps {
 }
 
 export default function TaskResult({ result, onNewTask }: TaskResultProps) {
+  console.log("TaskResult Rendered", result);
   const containerVariants = {
     hidden: { opacity: 0, scale: 0.95 },
     visible: {
@@ -98,7 +99,9 @@ export default function TaskResult({ result, onNewTask }: TaskResultProps) {
                 <p className="text-2xl font-bold text-green-500">
                   {result.details.filesMoved}
                 </p>
-                <p className="text-xs text-muted-foreground mt-1">Files Moved</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Files Moved
+                </p>
               </div>
             )}
 
@@ -141,7 +144,10 @@ export default function TaskResult({ result, onNewTask }: TaskResultProps) {
         )}
 
         {/* Action Buttons */}
-        <motion.div variants={itemVariants} className="flex gap-4 justify-center">
+        <motion.div
+          variants={itemVariants}
+          className="flex gap-4 justify-center"
+        >
           <Button
             onClick={onNewTask}
             className="bg-accent hover:bg-accent/90 text-accent-foreground font-semibold gap-2 transition-all duration-200"
