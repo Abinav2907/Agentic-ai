@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import Sidebar from "@/components/Sidebar";
+import Sidebar, { HistoryItem } from "@/components/Sidebar";
 import Header from "@/components/Header";
 import PromptInput from "@/components/PromptInput";
 import ExecutionTimeline, {
   ExecutionStep,
 } from "@/components/ExecutionTimeline";
 import ExecutionLogs, { LogEntry } from "@/components/ExecutionLogs";
-import TaskResult, { TaskResultData } from "@/components/TaskResult";
-import RightPanel from "@/components/RightPanel";
+import TaskResult, {
+  TaskResultData,
+  ToolStepResult,
+} from "@/components/TaskResult";
+import RightPanel, { MetricsData } from "@/components/RightPanel";
 import { useIsMobile } from "@/components/ResponsiveLayout";
 
 type AppState = "idle" | "executing" | "complete";
@@ -20,6 +23,7 @@ interface ExecutionState {
   result?: TaskResultData;
   currentStep: number;
   executionTime: number;
+  metrics: MetricsData;
 }
 
 interface AgentExecutionPlanItem {
@@ -28,6 +32,28 @@ interface AgentExecutionPlanItem {
   action: string;
   parameters: Record<string, unknown>;
   status: string;
+}
+
+interface AgentExecutionHistoryEntry {
+  stepId: string;
+  tool: string;
+  action: string;
+  success: boolean;
+  message: string;
+  timestamp: number;
+}
+
+interface AgentExecutionContext {
+  createdFiles: string[];
+  createdFolders: string[];
+  openedBrowser: boolean;
+  openedTabs: string[];
+  selectedFiles: string[];
+  terminalOutputs: string[];
+  variables: Record<string, unknown>;
+  temporaryData: Record<string, unknown>;
+  toolOutputs: Record<string, unknown>;
+  executionHistory: AgentExecutionHistoryEntry[];
 }
 
 interface AgentExecutionResponse {
@@ -39,29 +65,59 @@ interface AgentExecutionResponse {
   execution: {
     success: boolean;
     completedSteps: string[];
+    context: AgentExecutionContext;
   };
 }
 
+const HISTORY_STORAGE_KEY = "agentos_history";
+const MAX_HISTORY_ITEMS = 20;
+
 const formatTimestamp = (value?: string): string => {
-  if (!value) {
-    return new Date().toLocaleString();
-  }
-
+  if (!value) return new Date().toLocaleString();
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return value;
-  }
-
+  if (Number.isNaN(parsed.getTime())) return value;
   return parsed.toLocaleString();
 };
 
 const formatDuration = (startTime: number): string => {
   const durationMs = Date.now() - startTime;
-  if (durationMs < 1000) {
-    return `${durationMs}ms`;
-  }
-
+  if (durationMs < 1000) return `${durationMs}ms`;
   return `${(durationMs / 1000).toFixed(2)}s`;
+};
+
+const formatToolOutput = (data: unknown): string => {
+  if (data === undefined || data === null) return "(no data returned)";
+  if (typeof data === "string") return data;
+  if (Array.isArray(data)) return data.join(", ") || "(empty)";
+  try {
+    return JSON.stringify(data);
+  } catch {
+    return String(data);
+  }
+};
+
+const loadHistory = (): HistoryItem[] => {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as HistoryItem[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveHistory = (history: HistoryItem[]) => {
+  try {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+  } catch {
+    // localStorage unavailable — silently skip persistence
+  }
+};
+
+const emptyMetrics: MetricsData = {
+  currentGoal: "No active task",
+  executionTime: 0,
+  currentTool: "None",
+  progress: 0,
 };
 
 export default function Home() {
@@ -70,19 +126,39 @@ export default function Home() {
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
   const [rightPanelOpen, setRightPanelOpen] = useState(!isMobile);
   const [logsExpanded, setLogsExpanded] = useState(false);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
   const [execution, setExecution] = useState<ExecutionState>({
     prompt: "",
     steps: [],
     logs: [],
     currentStep: 0,
     executionTime: 0,
+    metrics: emptyMetrics,
   });
 
   useEffect(() => {
-    if (isMobile) {
-      setSidebarOpen(false);
-    }
+    setHistory(loadHistory());
+  }, []);
+
+  useEffect(() => {
+    if (isMobile) setSidebarOpen(false);
   }, [appState, isMobile]);
+
+  const addHistoryEntry = (prompt: string, success: boolean) => {
+    setHistory(prev => {
+      const next: HistoryItem[] = [
+        {
+          id: `${Date.now()}`,
+          prompt,
+          timestamp: new Date().toLocaleString(),
+          success,
+        },
+        ...prev,
+      ].slice(0, MAX_HISTORY_ITEMS);
+      saveHistory(next);
+      return next;
+    });
+  };
 
   const handleExecute = async (prompt: string) => {
     const startTime = Date.now();
@@ -101,6 +177,7 @@ export default function Home() {
       ],
       currentStep: 0,
       executionTime: 0,
+      metrics: { ...emptyMetrics, currentGoal: prompt },
     });
     setAppState("executing");
     setLogsExpanded(false);
@@ -108,9 +185,7 @@ export default function Home() {
     try {
       const response = await fetch("http://localhost:5000/api/execute", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt }),
       });
 
@@ -122,26 +197,36 @@ export default function Home() {
         );
       }
 
-      const planSteps: ExecutionStep[] = (data.plan ?? []).map(
-        (item, index) => ({
-          id: String(item.id ?? index + 1),
-          label: `${item.tool}: ${item.action}`,
-          status:
-            item.status === "completed"
-              ? "complete"
-              : item.status === "executing"
-                ? "executing"
-                : "pending",
-        })
-      );
-
+      const plan = data.plan ?? [];
       const completedSteps = data.execution?.completedSteps ?? [];
-      const planLogs: LogEntry[] = (data.plan ?? []).map((item, index) => ({
-        id: `plan-${item.id ?? index + 1}`,
-        timestamp: formatTimestamp(data.timestamp),
-        message: `${item.tool}: ${item.action}`,
-        type: item.status === "completed" ? "success" : "info",
+      const toolOutputs = data.execution?.context?.toolOutputs ?? {};
+      const executionHistory = data.execution?.context?.executionHistory ?? [];
+
+      const planSteps: ExecutionStep[] = plan.map((item, index) => ({
+        id: String(item.id ?? index + 1),
+        label: `${item.tool}: ${item.action}`,
+        status:
+          item.status === "completed"
+            ? "complete"
+            : item.status === "executing"
+              ? "executing"
+              : "pending",
       }));
+
+      const planLogs: LogEntry[] = plan.map((item, index) => {
+        const historyEntry = executionHistory.find(
+          h => h.stepId === String(item.id ?? index + 1)
+        );
+        const rawOutput = toolOutputs[String(item.id ?? index + 1)];
+        const outputText =
+          rawOutput !== undefined ? ` -> ${formatToolOutput(rawOutput)}` : "";
+        return {
+          id: `plan-${item.id ?? index + 1}`,
+          timestamp: formatTimestamp(data.timestamp),
+          message: `${item.tool}: ${item.action}${outputText}`,
+          type: historyEntry?.success === false ? "error" : "success",
+        };
+      });
 
       const successLogs: LogEntry[] = [
         {
@@ -162,30 +247,45 @@ export default function Home() {
           message: `Completed steps: ${completedSteps.join(", ") || "none"}`,
           type: "info",
         },
-        {
-          id: "execution-timestamp",
-          timestamp: formatTimestamp(data.timestamp),
-          message: `Timestamp: ${formatTimestamp(data.timestamp)}`,
-          type: "info",
-        },
       ];
+
+      // Generic per-step results for TaskResult — same shape for every tool
+      const toolResults: ToolStepResult[] = executionHistory.map(h => ({
+        tool: h.tool,
+        action: h.action,
+        success: h.success,
+        message: h.message,
+      }));
+
+      const overallSuccess = data.execution?.success ?? false;
+      const uniqueTools = Array.from(new Set(plan.map(p => p.tool)));
+      const progress =
+        plan.length > 0 ? (completedSteps.length / plan.length) * 100 : 0;
 
       setExecution({
         prompt: data.prompt || prompt,
         steps: planSteps,
         logs: [...planLogs, ...successLogs],
         result: {
-          success: data.execution?.success ?? false,
+          success: overallSuccess,
           summary: data.message || "Task completed successfully.",
           details: {
             elapsedTime: formatDuration(startTime),
+            toolResults,
           },
         },
         currentStep: planSteps.length > 0 ? planSteps.length - 1 : 0,
         executionTime: Date.now() - startTime,
+        metrics: {
+          currentGoal: data.prompt || prompt,
+          executionTime: (Date.now() - startTime) / 1000,
+          currentTool: uniqueTools.join(", ") || "None",
+          progress,
+        },
       });
       setAppState("complete");
       setLogsExpanded(true);
+      addHistoryEntry(prompt, overallSuccess);
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "Unknown error";
@@ -203,15 +303,15 @@ export default function Home() {
         result: {
           success: false,
           summary: "Execution failed",
-          details: {
-            elapsedTime: formatDuration(startTime),
-          },
+          details: { elapsedTime: formatDuration(startTime) },
         },
         currentStep: 0,
         executionTime: Date.now() - startTime,
+        metrics: { ...prev.metrics, currentGoal: prompt },
       }));
       setAppState("idle");
       setLogsExpanded(true);
+      addHistoryEntry(prompt, false);
     }
   };
 
@@ -223,24 +323,36 @@ export default function Home() {
       logs: [],
       currentStep: 0,
       executionTime: 0,
+      metrics: emptyMetrics,
     });
     setLogsExpanded(false);
   };
 
-  const toggleSidebar = () => {
-    setSidebarOpen(!sidebarOpen);
+  const handleSelectHistory = (item: HistoryItem) => {
+    handleExecute(item.prompt);
   };
+
+  const toggleSidebar = () => setSidebarOpen(!sidebarOpen);
 
   const shouldShowLogs = appState !== "idle" || execution.logs.length > 0;
 
   return (
     <div className="flex h-screen bg-background overflow-hidden">
-      {!isMobile && <Sidebar onNewTask={handleNewTask} isOpen={sidebarOpen} />}
+      {!isMobile && (
+        <Sidebar
+          onNewTask={handleNewTask}
+          isOpen={sidebarOpen}
+          taskHistory={history}
+          onSelectHistory={handleSelectHistory}
+        />
+      )}
       {isMobile && (
         <Sidebar
           onNewTask={handleNewTask}
           isOpen={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
+          taskHistory={history}
+          onSelectHistory={handleSelectHistory}
         />
       )}
 
@@ -327,6 +439,7 @@ export default function Home() {
             <RightPanel
               isOpen={rightPanelOpen}
               onClose={() => setRightPanelOpen(false)}
+              metrics={execution.metrics}
               isExecuting={appState === "executing"}
             />
           )}

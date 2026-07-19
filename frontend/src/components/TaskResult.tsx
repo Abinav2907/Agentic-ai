@@ -2,15 +2,22 @@ import { motion } from "framer-motion";
 import { CheckCircle2, AlertCircle, Clock, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
+// Generic per-step result — works identically for every current and
+// future tool (filesystem, browser, terminal, whatever comes next).
+// Nothing here references a specific tool by name.
+export interface ToolStepResult {
+  tool: string;
+  action: string;
+  success: boolean;
+  message: string;
+}
+
 export interface TaskResultData {
   success: boolean;
   summary: string;
   details?: {
-    filesProcessed?: number;
-    filesMoved?: number;
-    foldersCreated?: number;
-    filesRenamed?: number;
     elapsedTime?: string;
+    toolResults?: ToolStepResult[];
   };
 }
 
@@ -20,7 +27,6 @@ interface TaskResultProps {
 }
 
 export default function TaskResult({ result, onNewTask }: TaskResultProps) {
-  console.log("TaskResult Rendered", result);
   const containerVariants = {
     hidden: { opacity: 0, scale: 0.95 },
     visible: {
@@ -38,6 +44,8 @@ export default function TaskResult({ result, onNewTask }: TaskResultProps) {
     hidden: { opacity: 0, y: 10 },
     visible: { opacity: 1, y: 0, transition: { duration: 0.3 } },
   };
+
+  const toolResults = result.details?.toolResults ?? [];
 
   return (
     <motion.div
@@ -77,69 +85,46 @@ export default function TaskResult({ result, onNewTask }: TaskResultProps) {
           <p className="text-lg text-muted-foreground">{result.summary}</p>
         </motion.div>
 
-        {/* Details Grid */}
-        {result.details && (
-          <motion.div
-            variants={itemVariants}
-            className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8"
-          >
-            {result.details.filesProcessed !== undefined && (
-              <div className="bg-card border border-border rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-accent">
-                  {result.details.filesProcessed}
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Files Processed
-                </p>
-              </div>
-            )}
-
-            {result.details.filesMoved !== undefined && (
-              <div className="bg-card border border-border rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-green-500">
-                  {result.details.filesMoved}
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Files Moved
-                </p>
-              </div>
-            )}
-
-            {result.details.foldersCreated !== undefined && (
-              <div className="bg-card border border-border rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-blue-500">
-                  {result.details.foldersCreated}
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Folders Created
-                </p>
-              </div>
-            )}
-
-            {result.details.filesRenamed !== undefined && (
-              <div className="bg-card border border-border rounded-lg p-4 text-center">
-                <p className="text-2xl font-bold text-purple-500">
-                  {result.details.filesRenamed}
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Files Renamed
-                </p>
-              </div>
-            )}
-
-            {result.details.elapsedTime && (
-              <div className="bg-card border border-border rounded-lg p-4 text-center md:col-span-4">
-                <div className="flex items-center justify-center gap-2 mb-1">
-                  <Clock className="w-4 h-4 text-muted-foreground" />
+        {/* Generic per-step results — same rendering regardless of which
+            tools ran, so a new tool (e.g. terminal) needs zero UI changes */}
+        {toolResults.length > 0 && (
+          <motion.div variants={itemVariants} className="space-y-2 mb-8">
+            {toolResults.map((step, idx) => (
+              <div
+                key={idx}
+                className="bg-card border border-border rounded-lg p-3 flex items-start gap-3"
+              >
+                {step.success ? (
+                  <CheckCircle2 className="w-4 h-4 text-green-500 flex-shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
                   <p className="text-sm font-medium text-foreground">
-                    Elapsed Time
+                    {step.tool}: {step.action}
+                  </p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {step.message}
                   </p>
                 </div>
-                <p className="text-lg font-bold text-accent">
-                  {result.details.elapsedTime}
+              </div>
+            ))}
+          </motion.div>
+        )}
+
+        {result.details?.elapsedTime && (
+          <motion.div variants={itemVariants} className="mb-8">
+            <div className="bg-card border border-border rounded-lg p-4 text-center">
+              <div className="flex items-center justify-center gap-2 mb-1">
+                <Clock className="w-4 h-4 text-muted-foreground" />
+                <p className="text-sm font-medium text-foreground">
+                  Elapsed Time
                 </p>
               </div>
-            )}
+              <p className="text-lg font-bold text-accent">
+                {result.details.elapsedTime}
+              </p>
+            </div>
           </motion.div>
         )}
 
@@ -154,12 +139,6 @@ export default function TaskResult({ result, onNewTask }: TaskResultProps) {
           >
             <Zap className="w-4 h-4" />
             New Task
-          </Button>
-          <Button
-            variant="outline"
-            className="border-border text-foreground hover:bg-secondary/50"
-          >
-            View Details
           </Button>
         </motion.div>
       </div>

@@ -1,54 +1,28 @@
 import { motion } from "framer-motion";
-import { X, Zap, Cpu, BarChart3, Clock } from "lucide-react";
-import { useState, useEffect } from "react";
+import { X, Cpu, BarChart3, Clock } from "lucide-react";
 
-interface MetricsData {
+export interface MetricsData {
   currentGoal: string;
-  executionTime: number;
-  tokensUsed: number;
+  executionTime: number; // seconds
   currentTool: string;
-  memoryUsed: number;
-  progress: number;
+  progress: number; // 0-100
+  tokensUsed?: number; // omitted until backend reports real usage
+  memoryUsed?: number; // omitted until backend reports real usage
 }
 
 interface RightPanelProps {
   isOpen?: boolean;
   onClose?: () => void;
-  metrics?: MetricsData;
+  metrics: MetricsData;
   isExecuting?: boolean;
 }
 
 export default function RightPanel({
   isOpen = true,
   onClose,
-  metrics = {
-    currentGoal: "Organizing Downloads folder",
-    executionTime: 2.34,
-    tokensUsed: 1240,
-    currentTool: "File System Manager",
-    memoryUsed: 128,
-    progress: 65,
-  },
+  metrics,
   isExecuting = false,
 }: RightPanelProps) {
-  const [displayedMetrics, setDisplayedMetrics] = useState(metrics);
-
-  useEffect(() => {
-    if (!isExecuting) return;
-
-    const interval = setInterval(() => {
-      setDisplayedMetrics((prev) => ({
-        ...prev,
-        executionTime: prev.executionTime + 0.1,
-        tokensUsed: prev.tokensUsed + Math.floor(Math.random() * 50),
-        memoryUsed: Math.min(prev.memoryUsed + Math.random() * 2, 512),
-        progress: Math.min(prev.progress + Math.random() * 5, 100),
-      }));
-    }, 500);
-
-    return () => clearInterval(interval);
-  }, [isExecuting]);
-
   return (
     <motion.div
       initial={{ x: 400, opacity: 0 }}
@@ -82,7 +56,7 @@ export default function RightPanel({
             Current Goal
           </p>
           <p className="text-sm text-foreground leading-relaxed">
-            {displayedMetrics.currentGoal}
+            {metrics.currentGoal || "No active task"}
           </p>
         </motion.div>
 
@@ -102,24 +76,12 @@ export default function RightPanel({
               </p>
             </div>
             <p className="text-2xl font-bold text-foreground">
-              {displayedMetrics.executionTime.toFixed(2)}s
+              {metrics.executionTime.toFixed(2)}s
             </p>
           </div>
 
-          {/* Tokens Used */}
-          <div className="bg-card border border-border rounded-lg p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Zap className="w-4 h-4 text-yellow-500" />
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                Tokens Used
-              </p>
-            </div>
-            <p className="text-2xl font-bold text-foreground">
-              {displayedMetrics.tokensUsed.toLocaleString()}
-            </p>
-          </div>
-
-          {/* Current Tool */}
+          {/* Current Tool — generic, works for any tool name including
+              future ones (terminal, git, etc.) with zero code changes */}
           <div className="bg-card border border-border rounded-lg p-4">
             <div className="flex items-center gap-2 mb-2">
               <Cpu className="w-4 h-4 text-blue-500" />
@@ -128,25 +90,39 @@ export default function RightPanel({
               </p>
             </div>
             <p className="text-sm text-foreground font-medium">
-              {displayedMetrics.currentTool}
+              {metrics.currentTool || "None"}
             </p>
           </div>
 
-          {/* Memory Used */}
-          <div className="bg-card border border-border rounded-lg p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <BarChart3 className="w-4 h-4 text-purple-500" />
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                Memory Used
+          {/* Tokens / Memory — only rendered once the backend actually
+              reports them; no fabricated numbers */}
+          {metrics.tokensUsed !== undefined && (
+            <div className="bg-card border border-border rounded-lg p-4">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+                Tokens Used
+              </p>
+              <p className="text-2xl font-bold text-foreground">
+                {metrics.tokensUsed.toLocaleString()}
               </p>
             </div>
-            <p className="text-2xl font-bold text-foreground">
-              {displayedMetrics.memoryUsed.toFixed(1)}MB
-            </p>
-          </div>
+          )}
+
+          {metrics.memoryUsed !== undefined && (
+            <div className="bg-card border border-border rounded-lg p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <BarChart3 className="w-4 h-4 text-purple-500" />
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Memory Used
+                </p>
+              </div>
+              <p className="text-2xl font-bold text-foreground">
+                {metrics.memoryUsed.toFixed(1)}MB
+              </p>
+            </div>
+          )}
         </motion.div>
 
-        {/* Progress Bar */}
+        {/* Progress Bar — real, derived from completedSteps / plan length */}
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -157,12 +133,12 @@ export default function RightPanel({
               Overall Progress
             </p>
             <p className="text-sm font-bold text-accent">
-              {Math.round(displayedMetrics.progress)}%
+              {Math.round(metrics.progress)}%
             </p>
           </div>
           <div className="w-full bg-secondary/50 rounded-full h-2 overflow-hidden">
             <motion.div
-              animate={{ width: `${displayedMetrics.progress}%` }}
+              animate={{ width: `${metrics.progress}%` }}
               transition={{ duration: 0.3 }}
               className="h-full bg-gradient-to-r from-accent to-blue-600 rounded-full"
             />

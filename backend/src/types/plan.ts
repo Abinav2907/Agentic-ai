@@ -1,4 +1,10 @@
-export type ToolName = "filesystem" | "terminal" | "browser";
+export type ToolName =
+  | "filesystem"
+  | "terminal"
+  | "browser"
+  | "application"
+  | "clipboard"
+  | "system";
 
 export type StepStatus = "pending" | "running" | "completed" | "failed";
 

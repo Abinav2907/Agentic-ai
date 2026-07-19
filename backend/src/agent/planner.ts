@@ -1,6 +1,7 @@
 import { GroqService } from "../services/groq.js";
 import { PlanStep } from "../types/plan.js";
 import { SystemPaths } from "../config/paths";
+import { buildFileContext } from "./fileContext.js";
 
 export class Planner {
   private groq: GroqService;
@@ -19,7 +20,16 @@ export class Planner {
 
     console.log("📂 Downloads Folder:", downloadsPath);
 
-    // Send the real path to the LLM
+    // Scan real folder contents (Downloads, Desktop, Documents) so the LLM
+    // can pick an actual filename/extension instead of guessing one from
+    // the prompt text alone. This is what fixes cases where the model
+    // invents a path that doesn't exist on disk.
+    const fileContext = await buildFileContext();
+
+    console.log("========== FILE CONTEXT SENT TO LLM ==========");
+    console.log(fileContext);
+
+    // Send the real path and real folder contents to the LLM
     const finalPrompt = `
 User Request:
 ${prompt}
@@ -27,9 +37,20 @@ ${prompt}
 Downloads Folder:
 ${downloadsPath}
 
+Real folder contents (use these exact names, including extensions, when
+the user's request refers to a file or folder by name):
+
+${fileContext}
+
 IMPORTANT:
 - Use the Downloads Folder shown above.
 - Never invent another path.
+- If the user's request refers to a file or folder, match it against the
+  "Real folder contents" listed above and use the EXACT name shown there
+  (including its extension and exact spelling/casing) — do not guess or
+  construct a filename yourself.
+- If no listed name reasonably matches the request, return an empty JSON
+  array: [] rather than guessing.
 - Return ONLY valid JSON.
 `;
 

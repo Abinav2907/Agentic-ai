@@ -12,13 +12,28 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useIsMobile } from "@/components/ResponsiveLayout";
 
+export interface HistoryItem {
+  id: string;
+  prompt: string;
+  timestamp: string;
+  success: boolean;
+}
+
 interface SidebarProps {
   onNewTask?: () => void;
   isOpen?: boolean;
   onClose?: () => void;
+  taskHistory?: HistoryItem[];
+  onSelectHistory?: (item: HistoryItem) => void;
 }
 
-export default function Sidebar({ onNewTask, isOpen = true, onClose }: SidebarProps) {
+export default function Sidebar({
+  onNewTask,
+  isOpen = true,
+  onClose,
+  taskHistory = [],
+  onSelectHistory,
+}: SidebarProps) {
   const isMobile = useIsMobile();
   const [expandedSections, setExpandedSections] = useState<{
     [key: string]: boolean;
@@ -28,29 +43,14 @@ export default function Sidebar({ onNewTask, isOpen = true, onClose }: SidebarPr
   });
 
   const toggleSection = (section: string) => {
-    setExpandedSections((prev) => ({
+    setExpandedSections(prev => ({
       ...prev,
       [section]: !prev[section],
     }));
   };
 
-  // Mock data for demonstration
-  const taskHistory = [
-    "Organize Downloads folder",
-    "Rename PDF files",
-    "Find duplicate images",
-    "Move screenshots",
-  ];
-
-  const savedTasks = [
-    "Weekly file cleanup",
-    "Backup important files",
-    "Organize project folders",
-  ];
-
   return (
     <>
-      {/* Mobile Overlay */}
       {isMobile && isOpen && (
         <motion.div
           initial={{ opacity: 0 }}
@@ -110,7 +110,7 @@ export default function Sidebar({ onNewTask, isOpen = true, onClose }: SidebarPr
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto">
-          {/* Task History Section */}
+          {/* Task History Section — real prompts from actual executions */}
           <div className="border-b border-border">
             <button
               onClick={() => toggleSection("history")}
@@ -138,22 +138,32 @@ export default function Sidebar({ onNewTask, isOpen = true, onClose }: SidebarPr
               className="overflow-hidden"
             >
               <div className="px-6 py-2 space-y-1">
-                {taskHistory.map((task, idx) => (
-                  <motion.button
-                    key={idx}
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: idx * 0.05 }}
-                    className="w-full text-left text-sm text-muted-foreground hover:text-foreground px-3 py-2 rounded-md hover:bg-secondary/50 transition-colors duration-150 truncate"
-                  >
-                    {task}
-                  </motion.button>
-                ))}
+                {taskHistory.length === 0 ? (
+                  <p className="text-xs text-muted-foreground/70 px-3 py-2">
+                    No tasks run yet
+                  </p>
+                ) : (
+                  taskHistory.map((item, idx) => (
+                    <motion.button
+                      key={item.id}
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: idx * 0.05 }}
+                      onClick={() => onSelectHistory?.(item)}
+                      className="w-full text-left text-sm text-muted-foreground hover:text-foreground px-3 py-2 rounded-md hover:bg-secondary/50 transition-colors duration-150 truncate"
+                      title={item.prompt}
+                    >
+                      {item.success ? "" : "⚠️ "}
+                      {item.prompt}
+                    </motion.button>
+                  ))
+                )}
               </div>
             </motion.div>
           </div>
 
-          {/* Saved Tasks Section */}
+          {/* Saved Tasks Section — no save feature implemented yet, so this
+              is an honest empty state instead of fake placeholder data */}
           <div className="border-b border-border">
             <button
               onClick={() => toggleSection("saved")}
@@ -180,18 +190,10 @@ export default function Sidebar({ onNewTask, isOpen = true, onClose }: SidebarPr
               transition={{ duration: 0.2 }}
               className="overflow-hidden"
             >
-              <div className="px-6 py-2 space-y-1">
-                {savedTasks.map((task, idx) => (
-                  <motion.button
-                    key={idx}
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: idx * 0.05 }}
-                    className="w-full text-left text-sm text-muted-foreground hover:text-foreground px-3 py-2 rounded-md hover:bg-secondary/50 transition-colors duration-150 truncate"
-                  >
-                    {task}
-                  </motion.button>
-                ))}
+              <div className="px-6 py-2">
+                <p className="text-xs text-muted-foreground/70 px-3 py-2">
+                  Saved tasks aren't implemented yet
+                </p>
               </div>
             </motion.div>
           </div>
